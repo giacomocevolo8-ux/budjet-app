@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============ Costanti e utilità ============ */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const CATS = [
   { key: 'macchina', label: 'Macchina' },
   { key: 'altro', label: 'Altro' }
@@ -9,6 +9,7 @@ const CATS = [
 const FREQS = {
   monthly: { label: 'Mensile', months: 1, per: 'al mese' },
   quarterly: { label: 'Trimestrale', months: 3, per: 'ogni 3 mesi' },
+  fourmonthly: { label: 'Ogni 4 mesi', months: 4, per: 'ogni 4 mesi' },
   yearly: { label: 'Annuale', months: 12, per: 'all’anno' }
 };
 const DEFAULT_SOURCES = ['Etsy', 'Vendita stampa', 'Altro'];
@@ -84,6 +85,7 @@ const REAL_KEY = 'budget-settimanale';
 const STORAGE_KEY = TEST_DATE ? 'budget-settimanale-test' : REAL_KEY;
 const BACKUP_V1_KEY = 'budget-settimanale-backup-v1';                 // copia dei dati prima della migrazione 1 → 2
 const BACKUP_V2_KEY = 'budget-settimanale-backup-v2';                 // copia dei dati prima della migrazione 2 → 3
+const BACKUP_V3_KEY = 'budget-settimanale-backup-v3';                 // copia dei dati prima della migrazione 3 → 4
 const BACKUP_LAST_KEY = TEST_DATE ? 'budget-settimanale-backup-ultimo-test' : 'budget-settimanale-backup-ultimo'; // prima di import/cancellazione
 const CORRUPT_KEY = 'budget-settimanale-illeggibile';                  // dati non leggibili, conservati intatti
 const LAST_CAT_KEY = 'budget-last-cat';
@@ -99,6 +101,13 @@ function seedRecurring() {
     { id: 'rec-sito', name: 'Sito', amount: 20000, freq: 'yearly', renewal: '2027-06-01', active: true, toConfirm: true },
     { id: 'rec-oggetti', name: 'Oggetti in vendita', amount: 3000, freq: 'quarterly', renewal: '2026-11-01', active: true, toConfirm: true }
   ];
+}
+// Rinnovi Etsy reali: 8 inserzioni × 0,21 € = 1,68 € ogni 4 mesi, dal 1/1/2027. Le scadenze fino al 31/12/2026
+// restano con i valori di prima (r.past). Se la voce è già stata cambiata a mano non si tocca.
+function etsyRenewals(r) {
+  if (!r || r.id !== 'rec-oggetti' || r.amount !== 3000 || r.freq !== 'quarterly') return r;
+  return { ...r, amount: 168, freq: 'fourmonthly', renewal: '2027-01-01', toConfirm: false,
+    past: [{ until: '2026-12-31', amount: r.amount, freq: r.freq, renewal: r.renewal }] };
 }
 const initialMovement = () => ({ id: INITIAL_MOVE_ID, kind: 'initial', date: '2026-10-04', amount: 2000, reason: 'Residuo settimana 28 set – 4 ott 2026' });
 const v2Additions = () => ({
@@ -118,7 +127,7 @@ function blankData() {
   };
 }
 // Dati di una nuova installazione: vuoti + valori iniziali (ricorrenti e saldo iniziale del salvadanaio)
-function seededData() { return { ...blankData(), ...v2Additions() }; }
+function seededData() { return { ...blankData(), ...v2Additions(), recurring: seedRecurring().map(etsyRenewals) }; }
 
 // Porta qualunque versione nota alla versione corrente. Lancia se non valido.
 function migrate(raw) {
@@ -136,6 +145,11 @@ function migrate(raw) {
     if (!p || typeof p !== 'object' || !Array.isArray(p.movements)) throw new Error('Dati del salvadanaio mancanti');
     const archived = (m) => !!m && ARCHIVED_KINDS.includes(m.kind);
     src = { ...src, version: 3, piggy: { movements: p.movements.filter((m) => !archived(m)), archive: p.movements.filter(archived), alignedAt: null, needsAlign: true } };
+  }
+  // 3 → 4: la voce «Oggetti in vendita» passa al costo reale dei rinnovi Etsy, solo da gennaio 2027.
+  if (src.version === 3) {
+    if (!Array.isArray(src.recurring)) throw new Error('Elenco ricorrenti mancante');
+    src = { ...src, version: 4, recurring: src.recurring.map(etsyRenewals) };
   }
   return normalize(src);
 }
@@ -162,7 +176,16 @@ function normalize(raw) {
     if (!r || typeof r.name !== 'string' || !r.name.trim() || !isFreq(r.freq) || !Number.isInteger(r.amount) || r.amount <= 0 || r.amount > MAX_CENTS || !isDateStr(r.renewal)) {
       throw new Error('Una o più spese ricorrenti non sono valide');
     }
-    return { id: typeof r.id === 'string' && r.id ? r.id : uid(), name: r.name.trim().slice(0, 40), amount: r.amount, freq: r.freq, renewal: r.renewal, active: r.active !== false, toConfirm: !!r.toConfirm };
+    const rec = { id: typeof r.id === 'string' && r.id ? r.id : uid(), name: r.name.trim().slice(0, 40), amount: r.amount, freq: r.freq, renewal: r.renewal, active: r.active !== false, toConfirm: !!r.toConfirm };
+    if (Array.isArray(r.past) && r.past.length) {
+      rec.past = r.past.map((p) => {
+        if (!p || !isDateStr(p.until) || !isFreq(p.freq) || !Number.isInteger(p.amount) || p.amount <= 0 || p.amount > MAX_CENTS || !isDateStr(p.renewal)) {
+          throw new Error('Una o più spese ricorrenti non sono valide');
+        }
+        return { until: p.until, amount: p.amount, freq: p.freq, renewal: p.renewal };
+      }).sort((a, b) => a.until.localeCompare(b.until));
+    }
+    return rec;
   });
 
   if (!Array.isArray(raw.incomes)) throw new Error('Elenco guadagni mancante');
@@ -220,7 +243,7 @@ function load() {
     // Prima di migrare: copia di sicurezza dei dati vecchi, una chiave per ogni versione
     let backupOk = true;
     if (old && !TEST_DATE) {
-      const key = parsed.version === 2 ? BACKUP_V2_KEY : BACKUP_V1_KEY;
+      const key = { 1: BACKUP_V1_KEY, 2: BACKUP_V2_KEY }[parsed.version] || BACKUP_V3_KEY;
       if (safeGet(key) === null && !safeSet(key, txt)) { backupOk = false; startupNotice = 'Attenzione: copia di sicurezza non riuscita'; }
     }
     const migrated = migrate(parsed);
@@ -276,7 +299,7 @@ const expensesTotal = () => data.expenses.reduce((t, e) => t + e.amount, 0);
 const piggyBalance = () => movesTotal() - expensesTotal();
 
 /* ============ Calcoli: ricorrenti ============ */
-const yearlyCents = (r) => r.amount * (12 / FREQS[r.freq].months); // costo annuo (interi: ×12, ×4, ×1)
+const yearlyCents = (r) => r.amount * (12 / FREQS[r.freq].months); // costo annuo (interi: ×12, ×4, ×3, ×1)
 const monthlyEq = (yearly) => roundDiv(yearly, 12);
 const weeklyEq = (yearly) => roundDiv(yearly, 52);
 
@@ -287,6 +310,16 @@ function occurrences(r, year) {
   const out = [];
   for (let m = 0; m < 12; m++) {
     if ((((year * 12 + m - aIdx) % step) + step) % step === 0) out.push(monthDate(year, m, a.getDate()));
+  }
+  return out;
+}
+// Addebiti di un anno con l'importo valido in quel momento: i periodi chiusi (r.past) non cambiano più
+function charges(r, year) {
+  const out = [];
+  let after = '';
+  for (const p of [...(r.past || []), { ...r, until: '9999-12-31' }]) {
+    for (const d of occurrences(p, year)) if (d > after && d <= p.until) out.push({ d, amount: p.amount });
+    after = p.until;
   }
   return out;
 }
@@ -327,10 +360,11 @@ function yearReport(year) {
   const rec = [];
   for (const r of data.recurring) {
     if (!r.active) continue;
-    const dates = occurrences(r, year);
-    const matured = dates.filter((d) => d <= today);
-    for (const d of matured) mSpend[Number(d.slice(5, 7)) - 1] += r.amount;
-    rec.push({ r, matured: matured.length * r.amount, projected: dates.length * r.amount });
+    const all = charges(r, year);
+    const matured = all.filter((c) => c.d <= today);
+    const sum = (list) => list.reduce((t, c) => t + c.amount, 0);
+    for (const c of matured) mSpend[Number(c.d.slice(5, 7)) - 1] += c.amount;
+    rec.push({ r, matured: sum(matured), projected: sum(all) });
   }
   const bySource = new Map();
   for (const i of data.incomes) {
@@ -584,12 +618,13 @@ function renderSettings() {
   const cur = b.filter((x) => x.from <= mondayOf(todayStr())).pop() || b[0];
   $('set-macchina').value = centsToInput(cur.macchina);
   $('set-altro').value = centsToInput(cur.altro);
-  const has = { v1: safeGet(BACKUP_V1_KEY) !== null, v2: safeGet(BACKUP_V2_KEY) !== null, last: safeGet(BACKUP_LAST_KEY) !== null, bad: safeGet(CORRUPT_KEY) !== null };
+  const has = { v1: safeGet(BACKUP_V1_KEY) !== null, v2: safeGet(BACKUP_V2_KEY) !== null, v3: safeGet(BACKUP_V3_KEY) !== null, last: safeGet(BACKUP_LAST_KEY) !== null, bad: safeGet(CORRUPT_KEY) !== null };
   $('btn-export-v1').hidden = !has.v1;
   $('btn-export-v2').hidden = !has.v2;
+  $('btn-export-v3').hidden = !has.v3;
   $('btn-export-last').hidden = !has.last;
   $('btn-export-bad').hidden = !has.bad;
-  $('safety-wrap').hidden = !(has.v1 || has.v2 || has.last || has.bad);
+  $('safety-wrap').hidden = !(has.v1 || has.v2 || has.v3 || has.last || has.bad);
 }
 
 function renderAll() {
@@ -1021,6 +1056,7 @@ async function exportText(json, name) {
 }
 $('btn-export').addEventListener('click', () => exportText(JSON.stringify(data, null, 2), `budget-backup-${todayStr()}.json`));
 $('btn-export-v1').addEventListener('click', () => { const t = safeGet(BACKUP_V1_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v1.json'); });
+$('btn-export-v3').addEventListener('click', () => { const t = safeGet(BACKUP_V3_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v3.json'); });
 $('btn-export-v2').addEventListener('click', () => { const t = safeGet(BACKUP_V2_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v2.json'); });
 $('btn-export-last').addEventListener('click', () => { const t = safeGet(BACKUP_LAST_KEY); if (t) exportText(t, 'budget-copia-prima-ultima-modifica.json'); });
 $('btn-export-bad').addEventListener('click', () => { const t = safeGet(CORRUPT_KEY); if (t) exportText(t, 'budget-dati-non-leggibili.json'); });

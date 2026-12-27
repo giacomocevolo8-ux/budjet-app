@@ -98,6 +98,7 @@
       <div id="safety-wrap" hidden>
         <h2 class="section-title">Copie di sicurezza</h2>
         <div class="group">
+          <button id="btn-export-v3" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 4</button>
           <button id="btn-export-v2" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 3</button>
           <button id="btn-export-v1" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 2</button>
           <button id="btn-export-last" class="row btn-row" hidden>Esporta copia prima dell'ultimo import/cancellazione</button>
@@ -270,6 +271,7 @@
       <div class="segmented" role="group" aria-label="Frequenza">
         <button type="button" data-freq="monthly" class="seg active">Mensile</button>
         <button type="button" data-freq="quarterly" class="seg">Trimestrale</button>
+        <button type="button" data-freq="fourmonthly" class="seg">4 mesi</button>
         <button type="button" data-freq="yearly" class="seg">Annuale</button>
       </div>
       <div class="group">
@@ -284,7 +286,7 @@
           <label class="switch"><input id="r-confirm" type="checkbox" aria-label="Data da confermare"><span class="slider"></span></label>
         </div>
       </div>
-      <p class="footnote">Dalla data di rinnovo si calcolano le scadenze successive: lo stesso giorno ogni mese, ogni 3 mesi o ogni anno.</p>
+      <p class="footnote">Dalla data di rinnovo si calcolano le scadenze successive: lo stesso giorno ogni mese, ogni 3 o 4 mesi, oppure ogni anno.</p>
       <button id="r-delete" type="button" class="btn danger block" hidden>Elimina voce</button>
       <button type="submit" class="visually-hidden" tabindex="-1">Salva</button>
     </form>
