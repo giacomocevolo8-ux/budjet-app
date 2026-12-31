@@ -1,11 +1,48 @@
 'use strict';
 
 /* ============ Costanti e utilità ============ */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
+// type 'week': limite settimanale che riparte ogni lunedì · 'fund': quota settimanale che si accumula · 'year': tetto dell'anno solare
 const CATS = [
-  { key: 'macchina', label: 'Macchina' },
-  { key: 'altro', label: 'Altro' }
+  { key: 'macchina', label: 'Macchina', type: 'week' },
+  { key: 'altro', label: 'Quotidiano', type: 'week' },
+  { key: 'regali', label: 'Regali', type: 'fund' },
+  { key: 'viaggi', label: 'Viaggi e feste', type: 'fund' },
+  { key: 'vestiti', label: 'Vestiti e scarpe', short: 'Vestiti', type: 'fund' },
+  { key: 'ita', label: 'ita', type: 'year' },
+  { key: 'scuola', label: 'Scuola', type: 'year' }
 ];
+const WEEK_CATS = CATS.filter((c) => c.type === 'week');
+const FUND_CATS = CATS.filter((c) => c.type === 'fund');
+const YEAR_CATS = CATS.filter((c) => c.type === 'year');
+const WEEKLY_KEYS = [...WEEK_CATS, ...FUND_CATS].map((c) => c.key); // voci con un importo a settimana (settings.budgets)
+// Icone disegnate a tratto, una per voce
+const ICONS = {
+  macchina: '<path d="M5 16.5H3.2v-4.6l2-4.9A2 2 0 0 1 7 5.7h10a2 2 0 0 1 1.8 1.3l2 4.9v4.6H19M9.6 16.5h4.8M3.6 11.7h16.8"/><circle cx="7.3" cy="16.7" r="2.1"/><circle cx="16.7" cy="16.7" r="2.1"/>',
+  altro: '<path d="M4.5 9.5h11.5V15a5 5 0 0 1-5 5H9.5a5 5 0 0 1-5-5zM16 11h1.6a2.6 2.6 0 0 1 0 5.2H16M8 3.5v2.8M12.5 3.5v2.8"/>',
+  regali: '<path d="M4.5 11.5h15V20h-15zM3.3 7.7h17.4v3.8H3.3zM12 7.7V20M12 7.7C9.3 7.7 7.3 6.8 7.3 5.2S9.2 3 10.2 3.9 12 7.7 12 7.7zM12 7.7c2.7 0 4.7-.9 4.7-2.5S14.8 3 13.8 3.9 12 7.7 12 7.7z"/>',
+  viaggi: '<rect x="3.8" y="8" width="16.4" height="12" rx="2.6"/><path d="M8.7 8V5.7A1.7 1.7 0 0 1 10.4 4h3.2a1.7 1.7 0 0 1 1.7 1.7V8M8.7 12v4M15.3 12v4"/>',
+  vestiti: '<path d="M8.6 4 3.9 6.5 2.7 11l3.3.9V20h12v-8.1l3.3-.9-1.2-4.5L15.4 4a3.5 3.5 0 0 1-6.8 0z"/>',
+  ita: '<path d="M3.2 13.9 14.6 7.1l2.5 4.3L5.7 18.1zM14.6 7.1l2.3-1.4 3.3 5.7-3.1 0M11.3 14.9 8.2 21M11.9 14.6 15 21"/>',
+  scuola: '<path d="M2.5 9.6 12 5.2l9.5 4.4L12 14zM6.5 11.6V16c0 1.5 2.5 2.8 5.5 2.8s5.5-1.3 5.5-2.8v-4.4M21.5 9.6V15"/>',
+  up: '<path d="M12 19V5.5M6.5 11 12 5.5 17.5 11"/>', down: '<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>', equal: '<path d="M5.5 9.5h13M5.5 14.5h13"/>',
+  loop: '<path d="M17 3l3 3-3 3M4 11.5V10a4 4 0 0 1 4-4h12M7 21l-3-3 3-3M20 12.5V14a4 4 0 0 1-4 4H4"/>',
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5"/>'
+};
+document.querySelectorAll('[data-ico]').forEach((el) => { el.outerHTML = `<span class="chip t-${el.dataset.type}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[el.dataset.ico]}</svg></span>`; });
+const icon = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const chip = (cat) => `<span class="chip t-${CATS.find((c) => c.key === cat).type}">${icon(cat)}</span>`;
+const plainChip = (name, cls = '') => `<span class="chip ${cls}">${icon(name)}</span>`;
+const share = (part, whole) => (whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0);
+const catLabel = (key) => CATS.find((c) => c.key === key).label;
+// Quote del piano 2027 (31/12/2026). Si parte da zero venerdì 1 gennaio 2027.
+const PLAN_START = '2027-01-01';
+const PLAN_STEPS = [
+  { from: PLAN_START, regali: 775, viaggi: 1250, vestiti: 575 },
+  { from: '2027-08-30', regali: 775, viaggi: 150, vestiti: 575 }
+];
+const PLAN_YEARLY = { from: 2027, ita: 30000, scuola: 6222 };
+const ITA_RECURRING = ['rec-sito', 'rec-oggetti']; // ricorrenti che scalano da sole dal tetto di ita
 const FREQS = {
   monthly: { label: 'Mensile', months: 1, per: 'al mese' },
   quarterly: { label: 'Trimestrale', months: 3, per: 'ogni 3 mesi' },
@@ -20,8 +57,8 @@ const INITIAL_MOVE_ID = 'saldo-iniziale';
 const MONTHS_SHORT = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 const MONTHS_LONG = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
-const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
-const eurSigned = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
+const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
+const eurSigned = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero', useGrouping: 'always' });
 const numFmt = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 });
 const fmtEur = (cents) => eur.format(cents / 100);
 const fmtSigned = (cents) => eurSigned.format(cents / 100);
@@ -38,6 +75,11 @@ function mondayOf(s) {
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return toStr(d);
 }
+// Settimane dal lunedì alla domenica. Unica eccezione: quella del 28 dicembre 2026 si divide in due (28-31 dicembre e 1-3 gennaio),
+// così il piano 2027 riparte da zero il 1° gennaio. weekOf = primo giorno, weekEnd = ultimo giorno, nextWeek = inizio di quella dopo.
+const weekOf = (d) => { const m = mondayOf(d); return m < PLAN_START && d >= PLAN_START ? PLAN_START : m; };
+const weekEnd = (ws) => { const e = addDays(mondayOf(ws), 6); return ws < PLAN_START && e >= PLAN_START ? addDays(PLAN_START, -1) : e; };
+const nextWeek = (ws) => addDays(weekEnd(ws), 1);
 const daysInMonth = (y, m0) => new Date(y, m0 + 1, 0).getDate();
 const monthDate = (y, m0, d) => `${String(y).padStart(4, '0')}-${pad(m0 + 1)}-${pad(Math.min(d, daysInMonth(y, m0)))}`;
 const diffDays = (a, b) => Math.round((fromStr(b) - fromStr(a)) / 86400000);
@@ -86,6 +128,7 @@ const STORAGE_KEY = TEST_DATE ? 'budget-settimanale-test' : REAL_KEY;
 const BACKUP_V1_KEY = 'budget-settimanale-backup-v1';                 // copia dei dati prima della migrazione 1 → 2
 const BACKUP_V2_KEY = 'budget-settimanale-backup-v2';                 // copia dei dati prima della migrazione 2 → 3
 const BACKUP_V3_KEY = 'budget-settimanale-backup-v3';                 // copia dei dati prima della migrazione 3 → 4
+const BACKUP_V4_KEY = 'budget-settimanale-backup-v4';                 // copia dei dati prima della migrazione 4 → 5
 const BACKUP_LAST_KEY = TEST_DATE ? 'budget-settimanale-backup-ultimo-test' : 'budget-settimanale-backup-ultimo'; // prima di import/cancellazione
 const CORRUPT_KEY = 'budget-settimanale-illeggibile';                  // dati non leggibili, conservati intatti
 const LAST_CAT_KEY = 'budget-last-cat';
@@ -117,17 +160,36 @@ const v2Additions = () => ({
   piggy: { movements: [initialMovement()], archive: [], alignedAt: null, needsAlign: false }
 });
 
+// Aggiunge ai budget settimanali le quote dei fondi. Macchina e altro restano quelli già impostati.
+function withPlan(budgets) {
+  const list = budgets.map((b) => ({ ...b })).sort((a, b) => a.from.localeCompare(b.from));
+  const lastBefore = (arr, from) => arr.reduce((cur, x) => (x.from <= from ? x : cur), null);
+  for (const step of PLAN_STEPS) {
+    if (list.some((b) => b.from === step.from)) continue;
+    const cur = lastBefore(list, step.from) || list[0];
+    list.push({ from: step.from, macchina: cur.macchina, altro: cur.altro });
+    list.sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return list.map((b) => {
+    const { from, ...quotas } = lastBefore(PLAN_STEPS, b.from) || { regali: 0, viaggi: 0, vestiti: 0 };
+    return { ...b, ...quotas };
+  });
+}
+// I fondi partono dal 1° gennaio 2027; se si ricomincia da zero più tardi, dalla settimana in corso.
+const newFundStart = () => { const w = weekOf(todayStr()); return w > PLAN_START ? w : PLAN_START; };
+
 // Dati completamente vuoti (usato da "Cancella tutto")
 function blankData() {
   return {
     version: SCHEMA_VERSION,
-    settings: { budgets: [{ from: '0000-00-00', macchina: 2000, altro: 2000 }] },
+    settings: { budgets: withPlan([{ from: '0000-00-00', macchina: 2000, altro: 2000 }]), yearly: [{ ...PLAN_YEARLY }], fundStart: newFundStart() },
     expenses: [], incomes: [], sources: DEFAULT_SOURCES.slice(), recurring: [],
     piggy: { movements: [], archive: [], alignedAt: null, needsAlign: false }
   };
 }
 // Dati di una nuova installazione: vuoti + valori iniziali (ricorrenti e saldo iniziale del salvadanaio)
-function seededData() { return { ...blankData(), ...v2Additions(), recurring: seedRecurring().map(etsyRenewals) }; }
+function seededData() { return { ...blankData(), ...v2Additions(), recurring: seedRecurring().map(etsyRenewals).map(linkIta) }; }
+function linkIta(r) { return r && ITA_RECURRING.includes(r.id) ? { ...r, fund: 'ita' } : r; }
 
 // Porta qualunque versione nota alla versione corrente. Lancia se non valido.
 function migrate(raw) {
@@ -151,17 +213,33 @@ function migrate(raw) {
     if (!Array.isArray(src.recurring)) throw new Error('Elenco ricorrenti mancante');
     src = { ...src, version: 4, recurring: src.recurring.map(etsyRenewals) };
   }
+  // 4 → 5: arrivano i fondi che si accumulano e i tetti annuali. Spese, guadagni e salvadanaio restano identici.
+  if (src.version === 4) {
+    if (!Array.isArray(src.recurring)) throw new Error('Elenco ricorrenti mancante');
+    const old = readBudgets(src.settings, WEEK_CATS.map((c) => c.key));
+    src = { ...src, version: 5, recurring: src.recurring.map(linkIta),
+      settings: { budgets: withPlan(old), yearly: [{ ...PLAN_YEARLY }], fundStart: PLAN_START } };
+  }
   return normalize(src);
+}
+
+const isCents = (n) => Number.isInteger(n) && n >= 0 && n <= MAX_CENTS;
+// Budget settimanali validi, in ordine di data. Le quote mancanti dei fondi valgono zero.
+function readBudgets(settings, keys) {
+  const raw = settings && Array.isArray(settings.budgets) ? settings.budgets : [];
+  const list = raw.filter((b) => b && (b.from === '0000-00-00' || isDateStr(b.from)) && isCents(b.macchina) && isCents(b.altro))
+    .map((b) => ({ from: b.from, ...Object.fromEntries(keys.map((k) => [k, isCents(b[k]) ? b[k] : 0])) }));
+  if (!list.length) return [{ from: '0000-00-00', ...Object.fromEntries(keys.map((k) => [k, WEEK_CATS.some((c) => c.key === k) ? 2000 : 0])) }];
+  return list.sort((a, b) => a.from.localeCompare(b.from));
 }
 
 function normalize(raw) {
   const s = raw.settings || {};
-  let budgets = Array.isArray(s.budgets) ? s.budgets.filter((b) =>
-    b && (b.from === '0000-00-00' || isDateStr(b.from)) &&
-    Number.isInteger(b.macchina) && b.macchina >= 0 && Number.isInteger(b.altro) && b.altro >= 0) : [];
-  if (!budgets.length) budgets = blankData().settings.budgets;
-  budgets = budgets.map((b) => ({ from: b.from, macchina: b.macchina, altro: b.altro }));
-  budgets.sort((a, b) => a.from.localeCompare(b.from));
+  const budgets = readBudgets(s, WEEKLY_KEYS);
+  let yearly = (Array.isArray(s.yearly) ? s.yearly : []).filter((y) => y && Number.isInteger(y.from) && YEAR_CATS.every((c) => isCents(y[c.key])))
+    .map((y) => ({ from: y.from, ...Object.fromEntries(YEAR_CATS.map((c) => [c.key, y[c.key]])) })).sort((a, b) => a.from - b.from);
+  if (!yearly.length) yearly = [{ ...PLAN_YEARLY }];
+  const fundStart = isDateStr(s.fundStart) ? weekOf(s.fundStart) : PLAN_START;
 
   if (!Array.isArray(raw.expenses)) throw new Error('Elenco spese mancante');
   const expenses = raw.expenses.map((e) => {
@@ -177,6 +255,7 @@ function normalize(raw) {
       throw new Error('Una o più spese ricorrenti non sono valide');
     }
     const rec = { id: typeof r.id === 'string' && r.id ? r.id : uid(), name: r.name.trim().slice(0, 40), amount: r.amount, freq: r.freq, renewal: r.renewal, active: r.active !== false, toConfirm: !!r.toConfirm };
+    if (YEAR_CATS.some((c) => c.key === r.fund)) rec.fund = r.fund;
     if (Array.isArray(r.past) && r.past.length) {
       rec.past = r.past.map((p) => {
         if (!p || !isDateStr(p.until) || !isFreq(p.freq) || !Number.isInteger(p.amount) || p.amount <= 0 || p.amount > MAX_CENTS || !isDateStr(p.renewal)) {
@@ -226,7 +305,7 @@ function normalize(raw) {
   const movements = readMoves(p.movements, (k) => Object.prototype.hasOwnProperty.call(MOVE_LABELS, k));
   const archive = readMoves(Array.isArray(p.archive) ? p.archive : [], (k) => ARCHIVED_KINDS.includes(k));
 
-  return { version: SCHEMA_VERSION, settings: { budgets }, expenses, incomes, sources, recurring,
+  return { version: SCHEMA_VERSION, settings: { budgets, yearly, fundStart }, expenses, incomes, sources, recurring,
     piggy: { movements, archive, alignedAt: isDateStr(p.alignedAt) ? p.alignedAt : null, needsAlign: !!p.needsAlign } };
 }
 
@@ -243,7 +322,7 @@ function load() {
     // Prima di migrare: copia di sicurezza dei dati vecchi, una chiave per ogni versione
     let backupOk = true;
     if (old && !TEST_DATE) {
-      const key = { 1: BACKUP_V1_KEY, 2: BACKUP_V2_KEY }[parsed.version] || BACKUP_V3_KEY;
+      const key = { 1: BACKUP_V1_KEY, 2: BACKUP_V2_KEY, 3: BACKUP_V3_KEY }[parsed.version] || BACKUP_V4_KEY;
       if (safeGet(key) === null && !safeSet(key, txt)) { backupOk = false; startupNotice = 'Attenzione: copia di sicurezza non riuscita'; }
     }
     const migrated = migrate(parsed);
@@ -269,15 +348,16 @@ function baseBudget(cat, weekStart) {
   return cur[cat];
 }
 function spentIn(cat, weekStart) {
-  const end = addDays(weekStart, 6);
+  const end = weekEnd(weekStart);
   return data.expenses.reduce((t, e) => (e.cat === cat && e.date >= weekStart && e.date <= end ? t + e.amount : t), 0);
 }
 function firstWeek() {
   if (!data.expenses.length) return null;
-  return mondayOf(data.expenses.reduce((m, e) => (e.date < m ? e.date : m), data.expenses[0].date));
+  return weekOf(data.expenses.reduce((m, e) => (e.date < m ? e.date : m), data.expenses[0].date));
 }
+// Solo le voci settimanali (macchina e quotidiano): i fondi hanno i loro soldi e non entrano in questo limite.
 function weekStats(weekStart) {
-  const cats = CATS.map((c) => {
+  const cats = WEEK_CATS.map((c) => {
     const budget = baseBudget(c.key, weekStart);
     const spent = spentIn(c.key, weekStart);
     return { ...c, budget, spent, remaining: budget - spent };
@@ -290,6 +370,37 @@ function statusOf(remaining, budget) {
   if (remaining < 0) return 'red';
   if (budget <= 0) return remaining > 0 ? 'green' : 'orange';
   return remaining / budget > 0.3 ? 'green' : 'orange';
+}
+
+/* ============ Calcoli: fondi ============ */
+// Fondo che si accumula: tutte le quote dall'inizio alla settimana in corso, meno le spese della voce. Può andare sotto zero.
+function fundStats(cat) {
+  const start = data.settings.fundStart, ws = weekOf(todayStr());
+  const quota = baseBudget(cat, ws > start ? ws : start);
+  if (ws < start) return { started: false, start, quota };
+  let accrued = 0;
+  for (let w = start; w <= ws; w = nextWeek(w)) accrued += baseBudget(cat, w);
+  const spent = data.expenses.reduce((t, e) => (e.cat === cat && e.date >= start ? t + e.amount : t), 0);
+  return { started: true, start, quota, accrued, spent, available: accrued - spent };
+}
+// Tetto annuale: spese dell'anno più le ricorrenti collegate già scadute. «planned» = ricorrenti collegate ancora da pagare.
+function yearFundStats(cat) {
+  const today = todayStr(), year = Number(today.slice(0, 4));
+  const list = data.settings.yearly;
+  if (year < list[0].from) return { started: false, year: list[0].from, budget: list[0][cat] };
+  const budget = list.reduce((cur, y) => (y.from <= year ? y : cur), list[0])[cat];
+  const manual = data.expenses.reduce((t, e) => (e.cat === cat && e.date.startsWith(`${year}-`) ? t + e.amount : t), 0);
+  let matured = 0, planned = 0;
+  const names = [];
+  for (const r of data.recurring) {
+    if (r.fund !== cat || !r.active) continue;
+    let left = 0;
+    for (const c of charges(r, year)) { if (c.d <= today) matured += c.amount; else left += c.amount; }
+    if (left) names.push(r.name);
+    planned += left;
+  }
+  const spent = manual + matured;
+  return { started: true, year, budget, spent, remaining: budget - spent, planned, names, free: budget - spent - planned };
 }
 
 /* ============ Calcoli: salvadanaio ============ */
@@ -351,7 +462,7 @@ function yearReport(year) {
   const today = todayStr();
   const from = `${year}-01-01`, to = `${year}-12-31`;
   const mSpend = Array(12).fill(0), mInc = Array(12).fill(0);
-  const weekly = { macchina: 0, altro: 0 };
+  const weekly = Object.fromEntries(CATS.map((c) => [c.key, 0]));
   for (const e of data.expenses) {
     if (e.date < from || e.date > to) continue;
     weekly[e.cat] += e.amount;
@@ -372,7 +483,7 @@ function yearReport(year) {
     bySource.set(i.source, (bySource.get(i.source) || 0) + i.amount);
     mInc[Number(i.date.slice(5, 7)) - 1] += i.amount;
   }
-  const weeklyTotal = weekly.macchina + weekly.altro;
+  const weeklyTotal = Object.values(weekly).reduce((t, v) => t + v, 0);
   const recMatured = rec.reduce((t, x) => t + x.matured, 0);
   const recProjected = rec.reduce((t, x) => t + x.projected, 0);
   const spendTotal = weeklyTotal + recMatured;
@@ -386,83 +497,155 @@ function yearReport(year) {
 /* ============ Rendering: Settimana e Storico ============ */
 let currentView = 'week';
 
+// Righe di spese raggruppate per giorno (Settimana)
+function expenseDays(list) {
+  const days = new Map();
+  list.slice().sort((a, b) => b.date.localeCompare(a.date)).forEach((e) => { if (!days.has(e.date)) days.set(e.date, []); days.get(e.date).push(e); });
+  const today = todayStr();
+  const name = (d) => (d === today ? 'Oggi' : d === addDays(today, -1) ? 'Ieri' : fromStr(d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }));
+  return [...days].map(([d, items]) => `<div class="day"><div class="day-head"><span>${name(d)}</span><span>${fmtEur(items.reduce((t, e) => t + e.amount, 0))}</span></div>
+    <div class="group">${items.map((e) => `<div class="row exp-item" data-id="${esc(e.id)}">
+      <button class="main edit" data-id="${esc(e.id)}">${chip(e.cat)}<span class="txt"><span class="note">${e.note ? esc(e.note) : catLabel(e.cat)}</span>${e.note ? `<span class="date">${catLabel(e.cat)}</span>` : ''}</span></button>
+      <span class="amt">${fmtEur(e.amount)}</span>
+      <button class="del" data-id="${esc(e.id)}" aria-label="Elimina spesa">${icon('trash')}</button>
+    </div>`).join('')}</div></div>`).join('');
+}
+
+// Un puntino per ogni giorno, lungo l'arco
+const dayDots = (n) => Array.from({ length: n + 1 }, (_, i) => { const a = Math.PI * (1 - i / n); return `<circle cx="${(160 + 121 * Math.cos(a)).toFixed(1)}" cy="${(158 - 121 * Math.sin(a)).toFixed(1)}" r="1.7"/>`; }).join('');
+
 function renderWeek() {
   const today = todayStr();
-  const ws = mondayOf(today);
+  const ws = weekOf(today), we = weekEnd(ws), next = nextWeek(ws);
   const stats = weekStats(ws);
+  const days = diffDays(ws, we) + 1, left = diffDays(today, we) + 1;
 
-  $('week-range').textContent = `${shortDate(ws)} – ${shortDate(addDays(ws, 6))}`;
-  $('total-text').textContent = `${fmtEur(stats.spent)} su ${fmtEur(stats.budget)}`;
-  const left = 7 - ((fromStr(today).getDay() + 6) % 7);
-  $('days-left').textContent = left === 1 ? 'Ultimo giorno' : `${left} giorni`;
+  $('week-range').textContent = `${shortDate(ws)} – ${shortDate(we)}`;
+  // Arco: quanto resta del budget. La stella segna quanto resta della settimana.
+  $('piggy-week').textContent = fmtEur(stats.net);
+  $('gauge').classList.toggle('over', stats.net < 0);
+  $('gauge-label').textContent = stats.net < 0 ? 'Sforato questa settimana' : 'Puoi spendere ancora';
+  $('gauge-fill').style.strokeDashoffset = String(100 - share(stats.net, stats.budget));
+  $('gauge-fill').style.opacity = stats.net > 0 ? 1 : 0;
+  $('gauge-star').style.transform = `rotate(${(left / days) * 180}deg)`;
+  $('g-days').innerHTML = dayDots(days);
+  $('total-text').textContent = `Spesi ${fmtEur(stats.spent)} su ${fmtEur(stats.budget)}`;
+  const nextBudget = WEEK_CATS.reduce((t, c) => t + baseBudget(c.key, next), 0);
+  $('days-left').textContent = stats.net <= 0 ? `${next === mondayOf(next) ? 'Lunedì' : 'Dal ' + shortDate(next)} si riparte da ${fmtEur(nextBudget)}`
+    : left === 1 ? 'Ultimo giorno della settimana' : `Circa ${fmtEur(Math.floor(stats.net / left))} al giorno per ${left} giorni`;
+  $('cards').innerHTML = stats.cats.map((c) => `<div class="meter${c.remaining < 0 ? ' over' : ''}" data-cat="${c.key}">
+      <div class="meter-top">${icon(c.key)}<span>${c.label}</span></div>
+      <div class="remaining">${fmtEur(c.remaining)}</div>
+      <div class="bar" role="progressbar" aria-label="${c.label}: resta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(share(c.remaining, c.budget))}"><div style="width:${share(c.remaining, c.budget)}%"></div></div>
+      <div class="detail">${fmtEur(c.spent)} su ${fmtEur(c.budget)}</div>
+    </div>`).join('');
 
   const bal = piggyBalance();
   $('piggy-balance').textContent = fmtEur(bal);
-  $('piggy-balance').className = 'piggy-main' + (bal < 0 ? ' neg' : '');
-  $('piggy-week').textContent = fmtEur(stats.net);
-  $('piggy-week').className = 'summary-main' + (stats.net < 0 ? ' neg' : stats.net > 0 ? ' pos' : '');
+  $('piggy-balance').className = 'strip-num' + (bal < 0 ? ' neg' : '');
   $('week-align-notice').hidden = !data.piggy.needsAlign;
+  renderFunds();
 
-  $('cards').innerHTML = stats.cats.map((c) => {
-    const st = statusOf(c.remaining, c.budget);
-    const pct = c.budget > 0 ? Math.min(100, Math.max(0, (c.spent / c.budget) * 100)) : (c.spent > 0 ? 100 : 0);
-    return `<div class="card cat-card st-${st}" data-cat="${c.key}">
-      <div class="cat-top"><span>${c.label}</span><span class="label">${c.remaining < 0 ? 'Sforato' : 'Residuo'}</span></div>
-      <div class="remaining">${fmtEur(c.remaining)}</div>
-      <div class="detail">${fmtEur(c.spent)} spesi su ${fmtEur(c.budget)}</div>
-      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><div style="width:${pct}%"></div></div>
-    </div>`;
-  }).join('');
-
-  // Spese della settimana corrente, per categoria
-  const we = addDays(ws, 6);
   const inWeek = data.expenses.filter((e) => e.date >= ws && e.date <= we);
-  $('expense-list').innerHTML = inWeek.length ? CATS.map((c) => {
-    const items = inWeek.filter((e) => e.cat === c.key).sort((a, b) => b.date.localeCompare(a.date));
-    if (!items.length) return '';
-    const tot = items.reduce((t, e) => t + e.amount, 0);
-    return `<div class="exp-group"><div class="exp-head"><span>${c.label}</span><span>${fmtEur(tot)}</span></div>
-      <div class="group">${items.map((e) => `<div class="row exp-item" data-id="${esc(e.id)}">
-        <button class="main edit" data-id="${esc(e.id)}" style="text-align:left">
-          <div class="note">${e.note ? esc(e.note) : '<span class="muted">Senza nota</span>'}</div>
-          <div class="date">${longDate(e.date)}</div></button>
-        <span class="amt">${fmtEur(e.amount)}</span>
-        <button class="del" data-id="${esc(e.id)}" aria-label="Elimina spesa">🗑</button>
-      </div>`).join('')}</div></div>`;
-  }).join('') : '<div class="empty">Nessuna spesa questa settimana.<br>Tocca + per aggiungerne una.</div>';
-
+  $('expense-list').innerHTML = inWeek.length ? expenseDays(inWeek) : '<div class="empty">Nessuna spesa questa settimana.<br>Tocca + per aggiungerne una.</div>';
   renderHistory(ws);
+}
+
+// Fondi che si accumulano (tre riquadri) e tetti dell'anno (barre)
+function renderFunds() {
+  const stats = FUND_CATS.map((c) => ({ c, f: fundStats(c.key) }));
+  $('fund-start').textContent = stats[0].f.started ? '' : `dal ${shortDate(stats[0].f.start)}`;
+  $('fund-list').innerHTML = stats.map(({ c, f }) => {
+    const v = f.started ? f.available : 0;
+    return `<div class="tile${v < 0 ? ' over' : ''}" data-fund="${c.key}">${chip(c.key)}
+      <div class="tile-name">${c.short || c.label}</div>
+      <div class="tile-num">${fmtEur(v)}</div>
+      <div class="tile-sub">+${fmtEur(f.quota)} a sett.</div></div>`;
+  }).join('');
+  $('year-fund-list').innerHTML = YEAR_CATS.map((c) => {
+    const f = yearFundStats(c.key);
+    const started = f.started, left = started ? f.remaining : f.budget;
+    const detail = !started ? `Da gennaio ${f.year}` : `Spesi ${fmtEur(f.spent)} su ${fmtEur(f.budget)}`;
+    const plan = started && f.planned ? `<div class="cap-plan"><i class="sw sw-plan"></i><span>${fmtEur(f.planned)} per ${esc(f.names.join(' e '))}. ${f.free < 0 ? 'Mancano ' + fmtEur(-f.free) : 'Liberi ' + fmtEur(f.free)}</span></div>` : '';
+    return `<div class="cap${left < 0 ? ' over' : ''}" data-fund="${c.key}">${chip(c.key)}<div class="cap-body">
+      <div class="cap-top"><span class="note">${c.label}</span><span class="amt">${fmtEur(left)}</span></div>
+      <div class="cap-bar" aria-hidden="true">${started ? `<i class="used" style="width:${share(f.spent, f.budget)}%"></i><i class="plan" style="width:${share(Math.min(f.planned, Math.max(0, f.remaining)), f.budget)}%"></i>` : ''}</div>
+      <div class="date">${detail}</div>${plan}</div></div>`;
+  }).join('');
 }
 
 function renderHistory(currentWs) {
   const first = firstWeek();
   const weeks = [];
-  if (first) for (let w = first; w < currentWs; w = addDays(w, 7)) weeks.push(w);
+  if (first) for (let w = first; w < currentWs; w = nextWeek(w)) weeks.push(w);
   weeks.reverse();
+  $('history-chart').innerHTML = weeks.length > 1 ? historyChart(weeks.slice(0, 12).reverse()) : '';
   $('history-list').innerHTML = weeks.length ? weeks.map((w) => {
     const st = weekStats(w);
     const ok = st.cats.every((c) => c.remaining >= 0);
-    const exps = data.expenses.filter((e) => e.date >= w && e.date <= addDays(w, 6)).sort((a, b) => a.date.localeCompare(b.date));
+    const exps = data.expenses.filter((e) => e.date >= w && e.date <= weekEnd(w)).sort((a, b) => a.date.localeCompare(b.date));
+    const fromFunds = CATS.filter((c) => c.type !== 'week').map((c) => ({ ...c, spent: spentIn(c.key, w) })).filter((c) => c.spent);
     return `<details class="hist-week"><summary>
-      <div class="hist-top"><span>${shortDate(w)} – ${shortDate(addDays(w, 6))}</span><span class="badge ${ok ? 'ok' : 'ko'}">${ok ? 'Rispettato' : 'Sforato'}</span></div>
-      ${st.cats.map((c) => `<div class="hist-cat"><span>${c.label}</span><span class="${c.remaining < 0 ? 'ko' : ''}">${fmtEur(c.spent)} / ${fmtEur(c.budget)}</span></div>`).join('')}
-      <div class="hist-cat"><span>Resto del budget</span><span class="${st.net < 0 ? 'ko' : 'ok'}">${fmtSigned(st.net)}</span></div>
+      <div class="hist-top"><span>${shortDate(w)} – ${shortDate(weekEnd(w))}</span><span class="badge ${ok ? 'ok' : 'ko'}">${ok ? 'Rispettato' : 'Sforato'}</span></div>
+      ${st.cats.map((c) => `<div class="hist-cat${c.remaining < 0 ? ' over' : ''}">${icon(c.key)}<span class="hist-name">${c.label}</span><span class="bar"><i style="width:${share(c.spent, c.budget)}%"></i></span><span class="hist-num">${fmtEur(c.spent)}</span></div>`).join('')}
+      ${fromFunds.map((c) => `<div class="hist-cat">${icon(c.key)}<span class="hist-name">${c.label}</span><span class="hist-num">${fmtEur(c.spent)}</span></div>`).join('')}
       </summary>
-      ${exps.length ? `<div class="hist-exp">${exps.map((e) => `<div><span>${shortDate(e.date)} · ${CATS.find((c) => c.key === e.cat).label}${e.note ? ' · ' + esc(e.note) : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>` : ''}
+      ${exps.length ? `<div class="hist-exp">${exps.map((e) => `<div><span>${shortDate(e.date)} · ${e.note ? esc(e.note) : catLabel(e.cat)}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>` : '<div class="hist-exp">Nessuna spesa.</div>'}
     </details>`;
   }).join('') : '<div class="empty">Ancora nessuna settimana conclusa.</div>';
+}
+// Ultime settimane: spesa per macchina e quotidiano, con la linea del limite.
+// Una settimana molto fuori scala viene tagliata (barra interrotta e cifra scritta sopra), così le altre restano leggibili.
+function historyChart(weeks) {
+  const W = 340, H = 150, L = 4, R = 4, T = 18, B = 20, ph = H - T - B, gw = (W - L - R) / weeks.length, bw = Math.min(18, gw - 6);
+  const st = weeks.map((w) => weekStats(w));
+  const limit = st[st.length - 1].budget;
+  const cap = limit > 0 ? limit * 4 : Infinity;
+  const max = Math.max(1, ...st.map((x) => Math.min(cap, Math.max(x.spent, x.budget)))), y = (v) => T + ph - (Math.min(v, max) / max) * ph;
+  const bars = st.map((x, i) => {
+    const cx = L + i * gw + gw / 2, top = y(x.spent), h = T + ph - top, cut = x.spent > max;
+    return `<g><title>${shortDate(weeks[i])}: ${fmtEur(x.spent)} su ${fmtEur(x.budget)}</title>${h > 0 ? `<path class="${x.spent > x.budget ? 'hc-over' : 'hc-bar'}" d="${barPath(cx - bw / 2, top, bw, h)}"/>` : ''}
+      ${cut ? `<path class="hc-cut" d="M${cx - bw / 2 - 2},${top + 15}l${bw + 4},-6"/><text class="hc-tag" x="${cx}" y="${top - 5}" text-anchor="middle">${numFmt.format(Math.round(x.spent / 100))} €</text>` : ''}
+      ${i % 2 === (weeks.length - 1) % 2 ? `<text class="ch-month" x="${cx}" y="${H - 5}" text-anchor="middle">${shortDate(weeks[i])}</text>` : ''}</g>`;
+  }).join('');
+  return `<div class="card chart-card"><div class="chart-head stack"><h3>Macchina e quotidiano, a settimana</h3><div class="legend"><span><i class="sw sw-week"></i>Nel limite</span><span><i class="sw sw-over"></i>Oltre</span><span><i class="sw sw-limit"></i>Limite ${fmtEur(limit)}</span></div></div>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spesa delle ultime ${weeks.length} settimane per macchina e quotidiano, limite ${fmtEur(limit)}">
+    <line class="ch-grid" x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}"/>${bars}
+    <line class="hc-limit" x1="${L}" x2="${W - R}" y1="${y(limit)}" y2="${y(limit)}"/></svg></div>`;
 }
 
 /* ============ Rendering: Salvadanaio ============ */
 let pgLimit = 30;
+// Andamento del saldo dall'ultimo allineamento: prima di allora i movimenti erano incompleti
+function balanceChart() {
+  const from = data.piggy.alignedAt, today = todayStr();
+  if (!from || diffDays(from, today) < 7) return '';
+  const delta = new Map();
+  let bal = 0;
+  const add = (d, v) => { if (d <= from) bal += v; else if (d <= today) delta.set(d, (delta.get(d) || 0) + v); };
+  data.piggy.movements.forEach((m) => add(m.date, m.amount));
+  data.expenses.forEach((e) => add(e.date, -e.amount));
+  const pts = [[0, bal]];
+  for (let d = addDays(from, 1), i = 1; d <= today; d = addDays(d, 1), i++) { bal += delta.get(d) || 0; pts.push([i, bal]); }
+  const W = 320, H = 92, n = pts.length - 1, vals = pts.map((p) => p[1]);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, 100);
+  const X = (i) => 4 + (i / n) * (W - 12), Y = (v) => 10 + (1 - (v - lo) / span) * (H - 24);
+  let d = `M${X(0).toFixed(1)},${Y(pts[0][1]).toFixed(1)}`;
+  pts.slice(1).forEach(([i, v]) => { d += `H${X(i).toFixed(1)}V${Y(v).toFixed(1)}`; });
+  const last = pts[n];
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo dal ${fullDate(from)} a oggi: da ${fmtEur(pts[0][1])} a ${fmtEur(last[1])}, minimo ${fmtEur(lo)}, massimo ${fmtEur(hi)}">
+    <path class="trend-area" d="${d}V${H}H${X(0)}Z"/><path class="trend-line" d="${d}"/><circle class="trend-dot" cx="${X(n)}" cy="${Y(last[1])}" r="4.5"/></svg>
+    <div class="trend-legend"><span>${shortDate(from)}<b>${fmtEur(pts[0][1])}</b></span><span>minimo<b>${fmtEur(lo)}</b></span><span>oggi<b>${fmtEur(last[1])}</b></span></div>`;
+}
 function renderPiggy() {
   const bal = piggyBalance();
   $('pg-balance').textContent = fmtEur(bal);
-  $('pg-balance').className = 'hero' + (bal < 0 ? ' neg' : bal > 0 ? ' pos' : '');
+  $('pg-balance').className = 'night-num' + (bal < 0 ? ' neg' : '');
+  $('pg-chart').innerHTML = balanceChart();
 
   const p = data.piggy;
-  $('pg-info').textContent = `Movimenti ${fmtEur(movesTotal())} − spese ${fmtEur(expensesTotal())}. Ogni spesa si riflette subito. Il budget settimanale è solo un limite di spesa. Le Ricorrenti non toccano il saldo: se ne occupa l’allineamento.`;
-  $('pg-aligned').textContent = p.alignedAt ? `Ultimo allineamento: ${fullDate(p.alignedAt)}` : 'Mai allineato al saldo reale';
+  $('pg-info').textContent = 'È il totale reale: ogni spesa si toglie subito. Budget, fondi e tetti sono solo limiti e ne fanno parte. Le Ricorrenti non lo toccano: se ne occupa l’allineamento.';
+  $('pg-aligned').textContent = p.alignedAt ? `Allineato il ${fullDate(p.alignedAt)}` : 'Mai allineato al saldo reale';
   $('pg-align-notice').hidden = !p.needsAlign;
 
   const order = new Map(p.movements.map((m, i) => [m.id, i]));
@@ -470,10 +653,10 @@ function renderPiggy() {
   const shown = list.slice(0, pgLimit);
   $('pg-list').innerHTML = list.length ? `<div class="group">${shown.map((m) => {
     const kind = m.kind === 'manual' ? (m.amount > 0 ? 'Versamento' : 'Prelievo') : MOVE_LABELS[m.kind];
-    return `<div class="row mv-item">
-      <div class="main"><div class="note">${esc(m.reason || kind)}</div><div class="date">${fullDate(m.date)} · ${kind}</div></div>
+    return `<div class="row mv-item">${plainChip(m.kind === 'align' ? 'equal' : m.amount > 0 ? 'up' : 'down', m.kind === 'align' ? '' : m.amount > 0 ? 'in' : 'out')}
+      <div class="main"><div class="note">${esc((m.kind === 'income' ? m.reason.replace(/^Guadagno: /, '') : m.reason) || kind)}</div><div class="date">${fullDate(m.date)} · ${kind}</div></div>
       <span class="amt ${m.amount < 0 ? 'neg' : 'pos'}">${fmtSigned(m.amount)}</span>
-      ${m.kind === 'manual' || m.kind === 'align' ? `<button class="del" data-mv="${esc(m.id)}" aria-label="Elimina movimento">🗑</button>` : ''}
+      ${m.kind === 'manual' || m.kind === 'align' ? `<button class="del" data-mv="${esc(m.id)}" aria-label="Elimina movimento">${icon('trash')}</button>` : ''}
     </div>`;
   }).join('')}</div>${list.length > shown.length ? '<button id="pg-more" class="btn block gap-top">Mostra altri movimenti</button>' : ''}`
     : '<div class="empty">Ancora nessun movimento.</div>';
@@ -489,23 +672,24 @@ function renderRecurring() {
     const d = nextDue(r, today);
     if (!next || d < next.d) next = { r, d };
   }
-  $('rec-summary').innerHTML = `<div class="card">
-    <div class="label">Costo fisso equivalente${active.length < data.recurring.length ? ` · ${active.length} voci attive` : ''}</div>
-    <div class="rec-big"><span id="rec-total-month">${fmtEur(monthlyEq(yearly))}</span> <small>al mese</small></div>
-    <div class="detail"><span id="rec-total-week">${fmtEur(weeklyEq(yearly))}</span> a settimana · <span id="rec-total-year">${fmtEur(yearly)}</span> all’anno</div>
-    ${next ? `<div class="detail due">Prossima scadenza: ${esc(next.r.name)}, ${fullDate(next.d)} (${dueText(next.d, today)})</div>` : ''}
+  $('rec-summary').innerHTML = `<div class="night small">
+    <div class="night-label">Costo fisso${active.length < data.recurring.length ? ` · ${active.length} voci attive` : ''}</div>
+    <div class="night-num"><span id="rec-total-month">${fmtEur(monthlyEq(yearly))}</span><small>al mese</small></div>
+    <div class="night-sub"><span id="rec-total-week">${fmtEur(weeklyEq(yearly))}</span> a settimana · <span id="rec-total-year">${fmtEur(yearly)}</span> all’anno</div>
+    ${next ? `<div class="night-next"><span>Prossima</span><b>${esc(next.r.name)}, ${shortDate(next.d)}</b><span>${dueText(next.d, today)}</span></div>` : ''}
   </div>`;
 
   const items = data.recurring.map((r) => ({ r, d: nextDue(r, today) }))
     .sort((a, b) => (b.r.active - a.r.active) || a.d.localeCompare(b.d));
   $('rec-list').innerHTML = items.length ? items.map(({ r, d }) => {
-    const y = yearlyCents(r);
     return `<div class="card rec-card${r.active ? '' : ' off'}" data-id="${esc(r.id)}">
       <button class="rec-main" data-id="${esc(r.id)}">
-        <div class="rec-name">${esc(r.name)}${r.toConfirm ? ' <span class="tag">Data da confermare</span>' : ''}</div>
-        <div class="rec-amt">${fmtEur(r.amount)} <small>${FREQS[r.freq].per}</small></div>
-        <div class="detail">≈ ${fmtEur(monthlyEq(y))} al mese · ${fmtEur(weeklyEq(y))} a settimana</div>
-        <div class="detail due">${r.active ? `Prossima scadenza: ${fullDate(d)} (${dueText(d, today)})` : 'Disattivata: non conta nei totali'}</div>
+        ${r.fund ? chip(r.fund) : plainChip('loop')}
+        <span class="txt"><span class="rec-name">${esc(r.name)}</span>
+        <span class="rec-amt">${fmtEur(r.amount)} <small>${FREQS[r.freq].per}</small></span>
+        <span class="detail">${r.active ? `${fullDate(d)} · ${dueText(d, today)}` : 'Disattivata: non conta nei totali'}</span>
+        ${r.toConfirm ? '<span class="tag">Data da confermare</span>' : ''}
+        ${r.fund ? `<span class="rec-hint">Scala da sola dal tetto di ${catLabel(r.fund)}: non inserirla anche come spesa.</span>` : ''}</span>
       </button>
       <label class="switch rec-switch"><input type="checkbox" data-id="${esc(r.id)}" aria-label="Attiva ${esc(r.name)}"${r.active ? ' checked' : ''}><span class="slider"></span></label>
     </div>`;
@@ -552,7 +736,7 @@ function chartHtml(rp) {
   return `<div class="card chart-card">
     <div class="chart-head"><h3>Mese per mese</h3>
       <div class="legend"><span><i class="sw sw-spend"></i>Spese</span><span><i class="sw sw-inc"></i>Guadagni</span></div></div>
-    <svg id="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Spese e guadagni mese per mese nel ${rp.year}">${svg}</svg>
+    <svg id="chart" class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Spese e guadagni mese per mese nel ${rp.year}">${svg}</svg>
     <div id="ch-readout" class="ch-readout" aria-live="polite">Tocca un mese per vedere i valori.</div>
     <details class="ch-table"><summary>Mostra tabella</summary>
       <table><thead><tr><th>Mese</th><th>Spese</th><th>Guadagni</th></tr></thead><tbody>${rows}</tbody></table></details>
@@ -571,20 +755,25 @@ function renderYear() {
   const incomes = data.incomes.filter((i) => i.date >= `${yearSel}-01-01` && i.date <= `${yearSel}-12-31`)
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  const top = Math.max(1, ...CATS.map((c) => rp.weekly[c.key]), ...rp.rec.map((x) => x.matured));
+  const line = (ico, label, v) => `<div class="spend-row">${ico}<div class="spend-body"><div class="spend-top"><span>${label}</span><span class="v">${fmtEur(v)}</span></div><div class="bar"><i style="width:${share(v, top)}%"></i></div></div></div>`;
+
   $('year-body').innerHTML = `
-    <div class="card net-card">
-      <div class="label">Netto ${yearSel}</div>
-      <div id="y-net" class="hero ${netCls}">${fmtSigned(rp.net)}</div>
-      <div class="detail">Guadagni ${fmtEur(rp.incTotal)} − spese ${fmtEur(rp.spendTotal)}</div>
+    <div class="night small">
+      <div class="night-label">Netto ${yearSel}</div>
+      <div id="y-net" class="night-num ${netCls}">${fmtSigned(rp.net)}</div>
+      <div class="night-split"><span>Guadagni<b>${fmtEur(rp.incTotal)}</b></span><span>Spese<b id="y-spend">${fmtEur(rp.spendTotal)}</b></span></div>
     </div>
 
-    <h2 class="section-title">Spese</h2>
-    <div class="group">
-      ${kv('Settimanali', `<span id="y-weekly">${fmtEur(rp.weeklyTotal)}</span>`, 'strong')}
-      ${CATS.map((c) => kv(c.label, fmtEur(rp.weekly[c.key]), 'sub')).join('')}
-      ${kv('Ricorrenti maturate', `<span id="y-rec">${fmtEur(rp.recMatured)}</span>`, 'strong')}
-      ${rp.rec.length ? rp.rec.map((x) => kv(esc(x.r.name), fmtEur(x.matured), 'sub')).join('') : kv('Nessuna voce attiva', '', 'sub')}
-      ${kv('Totale spese', `<span id="y-spend">${fmtEur(rp.spendTotal)}</span>`, 'strong total')}
+    ${chartHtml(rp)}
+
+    <h2 class="section-title">Spese inserite <span id="y-weekly">${fmtEur(rp.weeklyTotal)}</span></h2>
+    <div class="group pad">
+      ${CATS.filter((c) => c.type === 'week' || rp.weekly[c.key]).map((c) => `<div class="t-${c.type}">${line(chip(c.key), c.label, rp.weekly[c.key])}</div>`).join('')}
+    </div>
+    <h2 class="section-title">Ricorrenti maturate <span id="y-rec">${fmtEur(rp.recMatured)}</span></h2>
+    <div class="group pad">
+      ${rp.rec.length ? rp.rec.map((x) => line(x.r.fund ? chip(x.r.fund) : plainChip('loop'), esc(x.r.name), x.matured)).join('') : '<div class="empty">Nessuna voce attiva</div>'}
     </div>
 
     <h2 class="section-title">Guadagni</h2>
@@ -600,31 +789,41 @@ function renderYear() {
     </div>
     <p class="footnote">${rp.recProjected > rp.recMatured ? `Finora maturati ${fmtEur(rp.recMatured)}: da qui a fine anno ne mancano ${fmtEur(rp.recProjected - rp.recMatured)}.` : 'Tutte le scadenze dell’anno sono già maturate.'}</p>
 
-    ${chartHtml(rp)}
-
-    <h2 class="section-title">Guadagni ${yearSel}</h2>
+    <h2 class="section-title">Guadagni registrati</h2>
     ${incomes.length ? `<div class="group">${incomes.map((i) => `<div class="row exp-item">
-      <button class="main edit-income" data-id="${esc(i.id)}" style="text-align:left">
-        <div class="note">${esc(i.source)}${i.note ? ' · ' + esc(i.note) : ''}</div>
-        <div class="date">${longDate(i.date)}${i.toPiggy ? ' · nel salvadanaio' : ''}</div></button>
+      <button class="main edit-income" data-id="${esc(i.id)}">${plainChip('up', 'in')}<span class="txt">
+        <span class="note">${esc(i.source)}${i.note ? ' · ' + esc(i.note) : ''}</span>
+        <span class="date">${longDate(i.date)}${i.toPiggy ? ' · nel salvadanaio' : ''}</span></span></button>
       <span class="amt">${fmtEur(i.amount)}</span>
-      <button class="del del-income" data-id="${esc(i.id)}" aria-label="Elimina guadagno">🗑</button>
+      <button class="del del-income" data-id="${esc(i.id)}" aria-label="Elimina guadagno">${icon('trash')}</button>
     </div>`).join('')}</div>` : '<div class="empty">Nessun guadagno registrato.</div>'}
     <button id="year-add-income" class="btn block gap-top">Aggiungi guadagno</button>`;
 }
 
+// Settimana e anno da cui valgono le modifiche delle impostazioni
+const settingsWeek = () => { const w = weekOf(todayStr()); return w > data.settings.fundStart ? w : data.settings.fundStart; };
+const settingsYear = () => Math.max(Number(todayStr().slice(0, 4)), data.settings.yearly[0].from);
 function renderSettings() {
-  const b = data.settings.budgets;
-  const cur = b.filter((x) => x.from <= mondayOf(todayStr())).pop() || b[0];
-  $('set-macchina').value = centsToInput(cur.macchina);
-  $('set-altro').value = centsToInput(cur.altro);
-  const has = { v1: safeGet(BACKUP_V1_KEY) !== null, v2: safeGet(BACKUP_V2_KEY) !== null, v3: safeGet(BACKUP_V3_KEY) !== null, last: safeGet(BACKUP_LAST_KEY) !== null, bad: safeGet(CORRUPT_KEY) !== null };
+  const week = settingsWeek();
+  WEEKLY_KEYS.forEach((k) => { $('set-' + k).value = centsToInput(baseBudget(k, WEEK_CATS.some((c) => c.key === k) ? weekOf(todayStr()) : week)); });
+  const y = data.settings.yearly.reduce((cur, x) => (x.from <= settingsYear() ? x : cur), data.settings.yearly[0]);
+  YEAR_CATS.forEach((c) => { $('set-' + c.key).value = centsToInput(y[c.key]); });
+  // Cambi già programmati: si vedono qui, così non sono una sorpresa
+  const changes = [];
+  data.settings.budgets.forEach((b, i, arr) => {
+    if (i === 0 || b.from <= week) return;
+    WEEKLY_KEYS.forEach((k) => { if (b[k] !== arr[i - 1][k]) changes.push(`dal ${fullDate(b.from)} ${catLabel(k)} passa a ${fmtEur(b[k])}`); });
+  });
+  $('set-changes').textContent = changes.length ? `Già programmato: ${changes.join('; ')}.` : '';
+  $('set-changes').hidden = !changes.length;
+  const has = { v1: safeGet(BACKUP_V1_KEY) !== null, v2: safeGet(BACKUP_V2_KEY) !== null, v3: safeGet(BACKUP_V3_KEY) !== null, v4: safeGet(BACKUP_V4_KEY) !== null, last: safeGet(BACKUP_LAST_KEY) !== null, bad: safeGet(CORRUPT_KEY) !== null };
   $('btn-export-v1').hidden = !has.v1;
   $('btn-export-v2').hidden = !has.v2;
   $('btn-export-v3').hidden = !has.v3;
+  $('btn-export-v4').hidden = !has.v4;
   $('btn-export-last').hidden = !has.last;
   $('btn-export-bad').hidden = !has.bad;
-  $('safety-wrap').hidden = !(has.v1 || has.v2 || has.v3 || has.last || has.bad);
+  $('safety-wrap').hidden = !(has.v1 || has.v2 || has.v3 || has.v4 || has.last || has.bad);
 }
 
 function renderAll() {
@@ -638,7 +837,6 @@ function showView(name) {
   currentView = name;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === (TAB_OF[name] || name)));
-  $('fab').hidden = name !== 'week';
   if (name === 'settings') renderSettings();
   window.scrollTo(0, 0);
 }
@@ -677,7 +875,7 @@ function confirmDialog({ title, message, okLabel = 'OK', destructive = false }) 
 }
 
 /* ============ Fogli (sheet) ============ */
-const SHEETS = ['sheet-add', 'sheet-expense', 'sheet-income', 'sheet-move', 'sheet-align', 'sheet-rec'];
+const SHEETS = ['sheet-expense', 'sheet-income', 'sheet-move', 'sheet-align', 'sheet-rec'];
 let openSheetId = null;
 let editingId = null, editingIncomeId = null, editingRecId = null;
 
@@ -706,10 +904,25 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && anyShe
 // Segmented controls
 let formCat = 'macchina', moveKind = 'deposit', recFreq = 'monthly';
 const setSeg = (container, attr, value) => container.querySelectorAll('.seg').forEach((s) => s.classList.toggle('active', s.dataset[attr] === value));
-function setFormCat(cat) { formCat = cat; setSeg($('expense-form'), 'cat', cat); }
+function setFormCat(cat) { formCat = cat; setSeg($('cat-grid'), 'cat', cat); updateCatHint(); }
 function setMoveKind(k) { moveKind = k; setSeg($('move-form'), 'kind', k); }
 function setRecFreq(f) { recFreq = f; setSeg($('rec-form'), 'freq', f); }
-$('expense-form').querySelectorAll('.seg').forEach((s) => s.addEventListener('click', () => setFormCat(s.dataset.cat)));
+$('cat-grid').innerHTML = CATS.map((c) => `<button type="button" data-cat="${c.key}" class="seg t-${c.type}">${icon(c.key)}<span>${c.short || c.label}</span></button>`).join('');
+$('cat-grid').querySelectorAll('.seg').forEach((s) => s.addEventListener('click', () => setFormCat(s.dataset.cat)));
+// Sotto le voci: quanto resta in quella scelta e quanto resterebbe dopo la spesa
+function updateCatHint() {
+  const c = CATS.find((x) => x.key === formCat);
+  let left = null;
+  if (c.type === 'week') left = weekStats(weekOf(todayStr())).cats.find((x) => x.key === formCat).remaining;
+  else if (c.type === 'fund') { const f = fundStats(formCat); if (f.started) left = f.available; }
+  else { const f = yearFundStats(formCat); if (f.started) left = f.remaining; }
+  const cents = parseAmount($('f-amount').value);
+  $('cat-hint').hidden = !!editingId;
+  $('cat-hint').innerHTML = left === null ? `${c.label}: si parte ${c.type === 'fund' ? 'il ' + shortDate(data.settings.fundStart) : 'da gennaio ' + data.settings.yearly[0].from}`
+    : cents === null ? `${c.label}: ${left < 0 ? 'sotto di' : 'restano'} <b>${fmtEur(Math.abs(left))}</b>`
+      : `${c.label}: dopo questa spesa <b class="${left - cents < 0 ? 'neg' : ''}">${fmtEur(left - cents)}</b>`;
+}
+$('f-amount').addEventListener('input', updateCatHint);
 $('move-form').querySelectorAll('.seg').forEach((s) => s.addEventListener('click', () => setMoveKind(s.dataset.kind)));
 $('rec-form').querySelectorAll('.seg').forEach((s) => s.addEventListener('click', () => setRecFreq(s.dataset.freq)));
 
@@ -725,8 +938,10 @@ function openExpenseSheet(id) {
   setFormCat(e ? e.cat : (CATS.some((c) => c.key === last) ? last : 'macchina'));
   $('f-delete').hidden = !e;
   $('f-error').hidden = true;
+  $('expense-swap').hidden = !!e;
   openSheetEl('sheet-expense', 'f-amount');
   editingId = e ? e.id : null;
+  updateCatHint();
 }
 
 function submitExpense() {
@@ -743,7 +958,7 @@ function submitExpense() {
   }
   safeSet(LAST_CAT_KEY, formCat);
   save();
-  const inCurrent = mondayOf(date) === mondayOf(todayStr());
+  const inCurrent = weekOf(date) === weekOf(todayStr());
   closeSheet();
   renderAll();
   toast(inCurrent ? 'Spesa salvata' : 'Spesa salvata (non è nella settimana corrente)');
@@ -761,9 +976,12 @@ async function deleteExpense(id) {
   toast('Spesa eliminata');
 }
 
-$('fab').addEventListener('click', () => openSheetEl('sheet-add'));
-$('add-expense').addEventListener('click', () => openExpenseSheet());
-$('add-income').addEventListener('click', () => openIncomeSheet());
+// Il + apre subito la spesa; in cima al foglio si passa al guadagno
+$('fab').addEventListener('click', () => openExpenseSheet());
+document.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => {
+  if (b.classList.contains('active')) return;
+  if (b.dataset.swap === 'income') openIncomeSheet(); else openExpenseSheet();
+}));
 $('sheet-save').addEventListener('click', submitExpense);
 $('expense-form').addEventListener('submit', (ev) => { ev.preventDefault(); submitExpense(); });
 $('f-delete').addEventListener('click', () => editingId && deleteExpense(editingId));
@@ -798,6 +1016,7 @@ function openIncomeSheet(id) {
   $('i-note').value = i ? i.note : '';
   $('i-piggy').checked = i ? i.toPiggy : true;
   $('i-delete').hidden = !i;
+  $('income-swap').hidden = !!i;
   $('i-error').hidden = true;
   openSheetEl('sheet-income', 'i-amount');
   editingIncomeId = i ? i.id : null;
@@ -1023,16 +1242,36 @@ $('rec-list').addEventListener('change', (ev) => {
 });
 
 /* ============ Impostazioni, esporta / importa ============ */
-$('save-budgets').addEventListener('click', () => {
-  const m = parseAmount($('set-macchina').value);
-  const a = parseAmount($('set-altro').value);
-  if (m === null || a === null) { toast('Inserisci importi validi'); return; }
-  const from = mondayOf(todayStr());
+// Cambia l'importo di una voce da una settimana in poi. I cambi futuri già programmati restano;
+// le settimane future che avevano lo stesso importo di prima seguono quello nuovo.
+function setWeekly(key, cents, from) {
   const list = data.settings.budgets;
-  const existing = list.find((b) => b.from === from);
-  if (existing) { existing.macchina = m; existing.altro = a; }
-  else list.push({ from, macchina: m, altro: a });
-  list.sort((x, y) => x.from.localeCompare(y.from));
+  const before = baseBudget(key, from);
+  if (before === cents) return;
+  if (!list.some((b) => b.from === from)) {
+    const cur = list.reduce((c, b) => (b.from <= from ? b : c), list[0]);
+    list.push({ ...cur, from });
+    list.sort((x, y) => x.from.localeCompare(y.from));
+  }
+  for (const b of list) {
+    if (b.from < from) continue;
+    if (b.from > from && b[key] !== before) break;
+    b[key] = cents;
+  }
+}
+$('save-budgets').addEventListener('click', () => {
+  const values = {};
+  for (const c of CATS) {
+    const v = parseTotal($('set-' + c.key).value); // accetta anche lo zero
+    if (v === null || v < 0) { toast(`Importo non valido: ${c.label}`); return; }
+    values[c.key] = v;
+  }
+  WEEK_CATS.forEach((c) => setWeekly(c.key, values[c.key], weekOf(todayStr())));
+  FUND_CATS.forEach((c) => setWeekly(c.key, values[c.key], settingsWeek()));
+  const year = settingsYear(), yearly = data.settings.yearly;
+  let y = yearly.find((x) => x.from === year);
+  if (!y && YEAR_CATS.some((c) => yearly[yearly.length - 1][c.key] !== values[c.key])) { y = { from: year }; yearly.push(y); }
+  if (y) YEAR_CATS.forEach((c) => { y[c.key] = values[c.key]; });
   save(); renderAll(); renderSettings();
   toast('Budget aggiornati');
 });
@@ -1057,6 +1296,7 @@ async function exportText(json, name) {
 $('btn-export').addEventListener('click', () => exportText(JSON.stringify(data, null, 2), `budget-backup-${todayStr()}.json`));
 $('btn-export-v1').addEventListener('click', () => { const t = safeGet(BACKUP_V1_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v1.json'); });
 $('btn-export-v3').addEventListener('click', () => { const t = safeGet(BACKUP_V3_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v3.json'); });
+$('btn-export-v4').addEventListener('click', () => { const t = safeGet(BACKUP_V4_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v4.json'); });
 $('btn-export-v2').addEventListener('click', () => { const t = safeGet(BACKUP_V2_KEY); if (t) exportText(t, 'budget-copia-prima-aggiornamento-v2.json'); });
 $('btn-export-last').addEventListener('click', () => { const t = safeGet(BACKUP_LAST_KEY); if (t) exportText(t, 'budget-copia-prima-ultima-modifica.json'); });
 $('btn-export-bad').addEventListener('click', () => { const t = safeGet(CORRUPT_KEY); if (t) exportText(t, 'budget-dati-non-leggibili.json'); });
@@ -1069,7 +1309,7 @@ $('file-import').addEventListener('change', async (ev) => {
   let imported, oldFormat = false;
   try {
     const parsed = JSON.parse(await file.text());
-    oldFormat = !!parsed && parsed.version < SCHEMA_VERSION;
+    oldFormat = !!parsed && parsed.version < 3; // solo le versioni 1 e 2 richiedono un nuovo allineamento
     imported = migrate(parsed);
   } catch (err) { toast('Importazione fallita: ' + err.message); return; }
   const ok = await confirmDialog({

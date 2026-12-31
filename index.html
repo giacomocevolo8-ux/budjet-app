@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Budget">
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#e9eef4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070c14" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -36,29 +36,35 @@
         L’app è stata aggiornata: ora il salvadanaio è il totale reale dei tuoi soldi. Tocca qui e allinealo.
       </button>
 
-      <button id="piggy-card" class="card piggy-card" data-goto="piggy" aria-label="Apri il salvadanaio">
-        <div>
-          <div class="label">Salvadanaio</div>
-          <div id="piggy-balance" class="piggy-main"></div>
+      <div class="night week">
+        <div id="gauge" class="gauge">
+          <svg viewBox="0 0 320 172" aria-hidden="true">
+            <defs><linearGradient id="g-sky" x1="0" x2="1"><stop offset="0" stop-color="#4f9dff"/><stop offset="1" stop-color="#74e6cf"/></linearGradient></defs>
+            <path class="g-track" pathLength="100" d="M20 158A140 140 0 0 1 300 158"/>
+            <path id="gauge-fill" class="g-fill" pathLength="100" d="M20 158A140 140 0 0 1 300 158"/>
+            <g id="g-days" class="g-days"></g>
+            <g id="gauge-star" class="g-star"><circle class="halo" cx="20" cy="158" r="13"/><path d="M20 143v30M5 158h30"/><circle class="core" cx="20" cy="158" r="4.6"/></g>
+          </svg>
+          <div class="gauge-text">
+            <div id="gauge-label" class="night-label"></div>
+            <div id="piggy-week" class="night-num"></div>
+            <div id="total-text" class="night-sub"></div>
+          </div>
         </div>
-        <div class="right">
-          <div class="label">Resta del budget</div>
-          <div id="piggy-week" class="summary-main"></div>
-        </div>
+        <div id="days-left" class="pace"></div>
+        <div id="cards" class="meters"></div>
+      </div>
+
+      <button id="piggy-card" class="card strip" data-goto="piggy" aria-label="Apri il salvadanaio">
+        <span class="strip-label">Salvadanaio</span><span id="piggy-balance" class="strip-num"></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5"/></svg>
       </button>
 
-      <div class="card summary">
-        <div>
-          <div class="label">Totale settimana</div>
-          <div id="total-text" class="summary-main"></div>
-        </div>
-        <div class="right">
-          <div class="label">Fine settimana</div>
-          <div id="days-left" class="summary-main"></div>
-        </div>
-      </div>
-      <div id="cards"></div>
-      <h2 class="section-title">Spese</h2>
+      <h2 class="section-title">Si accumulano <span id="fund-start"></span></h2>
+      <div id="fund-list" class="tiles"></div>
+      <h2 class="section-title">Tetto dell’anno</h2>
+      <div id="year-fund-list" class="group"></div>
+      <h2 class="section-title">Spese della settimana</h2>
       <div id="expense-list"></div>
     </section>
 
@@ -66,6 +72,7 @@
     <section id="view-history" class="view" aria-label="Storico">
       <button class="back" data-goto="week">‹ Settimana</button>
       <header class="large-title"><h1>Storico</h1><p class="muted">Settimane passate</p></header>
+      <div id="history-chart"></div>
       <div id="history-list"></div>
     </section>
 
@@ -73,17 +80,45 @@
     <section id="view-settings" class="view" aria-label="Impostazioni">
       <button class="back" data-goto="week">‹ Settimana</button>
       <header class="large-title"><h1>Impostazioni</h1></header>
+      <h2 class="section-title">A settimana, riparte ogni lunedì</h2>
       <div class="group">
         <label class="row">
-          <span>Budget Macchina (€/sett.)</span>
+          <i data-ico="macchina" data-type="week"></i><span>Macchina</span>
           <input id="set-macchina" type="text" inputmode="decimal" autocomplete="off">
         </label>
         <label class="row">
-          <span>Budget Altro (€/sett.)</span>
+          <i data-ico="altro" data-type="week"></i><span>Quotidiano</span>
           <input id="set-altro" type="text" inputmode="decimal" autocomplete="off">
         </label>
       </div>
-      <p class="footnote">La modifica dei budget vale dalla settimana corrente in poi. Il budget è solo un limite di spesa: non aggiunge soldi al salvadanaio. Ogni spesa si toglie subito dal saldo.</p>
+      <h2 class="section-title">A settimana, si accumula</h2>
+      <div class="group">
+        <label class="row">
+          <i data-ico="regali" data-type="fund"></i><span>Regali</span>
+          <input id="set-regali" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+        <label class="row">
+          <i data-ico="viaggi" data-type="fund"></i><span>Viaggi e feste</span>
+          <input id="set-viaggi" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+        <label class="row">
+          <i data-ico="vestiti" data-type="fund"></i><span>Vestiti e scarpe</span>
+          <input id="set-vestiti" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+      </div>
+      <h2 class="section-title">Tetto dell’anno</h2>
+      <div class="group">
+        <label class="row">
+          <i data-ico="ita" data-type="year"></i><span>ita</span>
+          <input id="set-ita" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+        <label class="row">
+          <i data-ico="scuola" data-type="year"></i><span>Scuola</span>
+          <input id="set-scuola" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+      </div>
+      <p id="set-changes" class="footnote" hidden></p>
+      <p class="footnote">Le modifiche valgono dalla settimana corrente in poi; quello che hai già accumulato resta. I budget sono solo limiti di spesa: non aggiungono soldi al salvadanaio. Ogni spesa si toglie subito dal saldo.</p>
       <button id="save-budgets" class="btn primary block">Salva budget</button>
 
       <h2 class="section-title">Dati</h2>
@@ -93,18 +128,19 @@
         <button id="btn-clear" class="row btn-row danger">Cancella tutto</button>
       </div>
       <input id="file-import" type="file" accept=".json,application/json" hidden>
-      <p class="footnote">I dati restano solo su questo iPhone. Esporta un backup ogni tanto. L'import accetta anche i vecchi file (versioni 1 e 2).</p>
+      <p class="footnote">I dati restano solo su questo iPhone. Esporta un backup ogni tanto. L'import accetta anche i vecchi file (versioni da 1 a 4).</p>
 
       <div id="safety-wrap" hidden>
         <h2 class="section-title">Copie di sicurezza</h2>
         <div class="group">
+          <button id="btn-export-v4" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 5</button>
           <button id="btn-export-v3" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 4</button>
           <button id="btn-export-v2" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 3</button>
           <button id="btn-export-v1" class="row btn-row" hidden>Esporta copia prima dell'aggiornamento alla versione 2</button>
           <button id="btn-export-last" class="row btn-row" hidden>Esporta copia prima dell'ultimo import/cancellazione</button>
           <button id="btn-export-bad" class="row btn-row" hidden>Esporta copia dei dati non leggibili</button>
         </div>
-        <p class="footnote">Copie automatiche conservate su questo iPhone: una prima di ogni passaggio di versione (2 e 3), una prima di sostituire o cancellare i dati, e (solo se serve) quella di dati che l'app non è riuscita a leggere.</p>
+        <p class="footnote">Copie automatiche conservate su questo iPhone: una prima di ogni passaggio di versione, una prima di sostituire o cancellare i dati, e (solo se serve) quella di dati che l'app non è riuscita a leggere.</p>
       </div>
     </section>
 
@@ -115,17 +151,18 @@
         <strong>Saldo da allineare</strong>
         Dopo l’aggiornamento il saldo non è più gonfiato dalle chiusure settimanali, ma non è ancora il totale reale. Registra le spese mancanti, poi tocca «Allinea al saldo reale» e scrivi quanto hai davvero.
       </div>
-      <div class="card piggy-hero">
-        <div class="label">Saldo</div>
-        <div id="pg-balance" class="hero"></div>
-        <div id="pg-info" class="detail"></div>
-        <div id="pg-aligned" class="detail due"></div>
+      <div class="night piggy">
+        <div class="night-label">Hai in tutto</div>
+        <div id="pg-balance" class="night-num"></div>
+        <div id="pg-aligned" class="night-sub"></div>
+        <div id="pg-chart"></div>
       </div>
-      <div class="two-btns">
-        <button id="pg-deposit" class="btn block">＋ Versamento</button>
-        <button id="pg-withdraw" class="btn block">－ Prelievo</button>
+      <div class="actions">
+        <button id="pg-deposit" class="action"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6.5 11 12 5.5 17.5 11"/></svg>Versamento</button>
+        <button id="pg-withdraw" class="action"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/></svg>Prelievo</button>
+        <button id="pg-align" class="action"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 9.5h13M5.5 14.5h13"/></svg>Allinea</button>
       </div>
-      <button id="pg-align" class="btn block">Allinea al saldo reale</button>
+      <p id="pg-info" class="footnote"></p>
       <h2 class="section-title">Movimenti</h2>
       <div id="pg-list"></div>
     </section>
@@ -152,26 +189,15 @@
     </section>
   </main>
 
-  <button id="fab" class="fab" aria-label="Aggiungi">+</button>
-
   <nav class="tabbar" aria-label="Sezioni">
     <button data-view="week" class="tab active"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Settimana</span></button>
     <button data-view="piggy" class="tab"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5M5 11.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></svg><span>Salvadanaio</span></button>
+    <button id="fab" class="fab" aria-label="Aggiungi una spesa o un guadagno"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button data-view="recurring" class="tab"><svg viewBox="0 0 24 24"><path d="M17 2.5l3 3-3 3M4 11V9.5a4 4 0 0 1 4-4h12M7 21.5l-3-3 3-3M20 13v1.5a4 4 0 0 1-4 4H4"/></svg><span>Ricorrenti</span></button>
     <button data-view="year" class="tab"><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5M3 20h18"/></svg><span>Anno</span></button>
   </nav>
 
   <div id="backdrop" class="backdrop" hidden></div>
-
-  <!-- Scelta: spesa o guadagno -->
-  <div id="sheet-add" class="sheet" role="dialog" aria-modal="true" aria-label="Aggiungi" aria-hidden="true">
-    <div class="sheet-head"><span></span><h3>Aggiungi</h3><span></span></div>
-    <div class="group">
-      <button id="add-expense" class="row btn-row center">Spesa</button>
-      <button id="add-income" class="row btn-row center">Guadagno</button>
-    </div>
-    <div class="group gap-top"><button class="row btn-row center bold" data-close>Annulla</button></div>
-  </div>
 
   <!-- Foglio spesa -->
   <div id="sheet-expense" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true">
@@ -180,19 +206,21 @@
       <h3 id="sheet-title">Nuova spesa</h3>
       <button id="sheet-save" class="link bold">Salva</button>
     </div>
+    <div id="expense-swap" class="segmented" role="group" aria-label="Spesa o guadagno">
+      <button type="button" data-swap="expense" class="seg active">Spesa</button>
+      <button type="button" data-swap="income" class="seg">Guadagno</button>
+    </div>
     <form id="expense-form" novalidate>
       <input id="f-amount" class="amount-input" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" aria-label="Importo in euro">
       <div id="f-error" class="error" hidden></div>
-      <div class="segmented" role="group" aria-label="Categoria">
-        <button type="button" data-cat="macchina" class="seg active">Macchina</button>
-        <button type="button" data-cat="altro" class="seg">Altro</button>
-      </div>
+      <div id="cat-grid" class="cat-grid" role="group" aria-label="Voce"></div>
+      <div id="cat-hint" class="cat-hint" aria-live="polite"></div>
       <div class="group">
         <label class="row"><span>Nota</span><input id="f-note" type="text" placeholder="es. benzina, panino" autocomplete="off" maxlength="80"></label>
         <label class="row"><span>Data</span><input id="f-date" type="date"></label>
       </div>
-      <button id="f-delete" type="button" class="btn danger block" hidden>Elimina spesa</button>
-      <button type="submit" class="visually-hidden" tabindex="-1">Salva</button>
+      <button type="submit" class="btn primary block gap-top">Salva spesa</button>
+      <button id="f-delete" type="button" class="btn danger block gap-top" hidden>Elimina spesa</button>
     </form>
   </div>
 
@@ -202,6 +230,10 @@
       <button class="link" data-close>Annulla</button>
       <h3 id="income-title">Nuovo guadagno</h3>
       <button id="income-save" class="link bold">Salva</button>
+    </div>
+    <div id="income-swap" class="segmented" role="group" aria-label="Spesa o guadagno">
+      <button type="button" data-swap="expense" class="seg">Spesa</button>
+      <button type="button" data-swap="income" class="seg active">Guadagno</button>
     </div>
     <form id="income-form" novalidate>
       <input id="i-amount" class="amount-input" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" aria-label="Importo in euro">
@@ -216,8 +248,8 @@
           <label class="switch"><input id="i-piggy" type="checkbox" aria-label="Versa nel salvadanaio"><span class="slider"></span></label>
         </div>
       </div>
+      <button type="submit" class="btn primary block gap-top">Salva guadagno</button>
       <button id="i-delete" type="button" class="btn danger block gap-top" hidden>Elimina guadagno</button>
-      <button type="submit" class="visually-hidden" tabindex="-1">Salva</button>
     </form>
   </div>
 
